@@ -1,10 +1,11 @@
 import {describeFocus, focusEntry} from '../editor/focus.js';
 import {button, element, field, text} from '../ui/dom.js';
+import './lab.css';
 import {createFrameClock, navigationDuration, observedTasks, resourceSnapshot} from './clock.js';
 import {inspectNeighbors, snapshotLayout} from './geometry.js';
 import {DEFAULT_BUDGET, describeBudget, evaluateBudget, normalizeBudget} from './budget.js';
 import {createLabReport} from './report.js';
-import {captureResourceReceipt} from './receipt.js';
+import {captureResourceReceipt, recordReopen} from './receipt.js';
 
 export function createLab({session, sheet, switchGroup, notice, activity}) {
   const tasks = observedTasks();
@@ -14,6 +15,7 @@ export function createLab({session, sheet, switchGroup, notice, activity}) {
   let running = false;
   let budget = null;
   let lastProofFocus = null;
+  let openedOnce = false;
 
   sheet.grid.addEventListener('focusin', event => {
     const focus = describeFocus(event.target);
@@ -130,13 +132,19 @@ export function createLab({session, sheet, switchGroup, notice, activity}) {
     },
     open() {
       const snapshot = resourceSnapshot();
-      report.resources(snapshot, navigationDuration());
-      session.resourceReceipt = captureResourceReceipt(snapshot, session.groupId);
+      const navigation = navigationDuration();
+      session.resourceReceipt = openedOnce
+        ? recordReopen(session.resourceReceipt, snapshot, session.groupId)
+        : captureResourceReceipt(snapshot, session.groupId, navigation);
+      openedOnce = true;
+      report.resources(snapshot, navigation, session.resourceReceipt);
       report.layout(snapshotLayout(sheet));
     },
     reset() {
       lastSamples = [];
       budget = null;
+      openedOnce = false;
+      session.resourceReceipt = null;
       report.reset();
       text(budgetStatus, '尚未核定');
     }

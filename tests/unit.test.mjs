@@ -5,7 +5,7 @@ import {resolveIndex, searchEntries} from '../src/model/queries.js';
 import {readSample} from '../src/model/schema.js';
 import {findIssues, ReviewSession, tally} from '../src/model/session.js';
 import {evaluateBudget, groupStats, normalizeBudget} from '../src/lab/budget.js';
-import {captureResourceReceipt} from '../src/lab/receipt.js';
+import {captureResourceReceipt, recordReopen} from '../src/lab/receipt.js';
 import {applyPacket, createPacket, listRows, readPacket} from '../src/handoff/packet.js';
 import {dividePages} from '../src/handoff/pages.js';
 
@@ -97,3 +97,48 @@ test('切组预算接受实测列表并汇总，各资源保留可核查体积',
   assert.equal(receipt.decodedBytes, 176);
   assert.equal(receipt.entries[1].delivery, '缓存或复用');
 });
+
+test('首开收据保留，重开只登记复用与首开后新取', () => {
+  const first = captureResourceReceipt({
+    origin: 1730000000000,
+    age: 22,
+    resources: [
+      {path: '/assets/app.js', start: 1, duration: 2, decoded: 141, transfer: 400}
+    ]
+  }, 'salinity', 310);
+  const reopened = recordReopen(first, {
+    origin: 1730000000000,
+    age: 4022,
+    resources: [
+      {path: '/assets/app.js', start: 1, duration: 2, decoded: 141, transfer: 0},
+      {path: '/src/lab/lab.js', start: 3990, duration: 4, decoded: 88, transfer: 300}
+    ]
+  }, 'velocity');
+  assert.equal(reopened.phase, 'first-open');
+  assert.equal(reopened.entries.length, 1);
+  assert.equal(reopened.transferredBytes, 400);
+  assert.equal(reopened.navigationMs, 310);
+  assert.equal(reopened.reopen.groupId, 'velocity');
+  assert.equal(reopened.reopen.reusedCount, 1);
+  assert.equal(reopened.reopen.reused[0].delivery, '重开复用');
+  assert.equal(reopened.reopen.reused[0].transfer, 0);
+  assert.equal(reopened.reopen.reused[0].firstTransfer, 400);
+  assert.equal(reopened.reopen.acquiredCount, 1);
+  assert.equal(reopened.reopen.acquired[0].path, '/src/lab/lab.js');
+  assert.equal(reopened.reopen.acquired[0].delivery, '重开新取');
+  assert.equal(reopened.reopen.acquiredTransfer, 300);
+
+  const again = recordReopen(reopened, {
+    origin: 1730000000000,
+    age: 8022,
+    resources: [
+      {path: '/assets/app.js', start: 1, duration: 2, decoded: 141, transfer: 0},
+      {path: '/src/lab/lab.js', start: 3990, duration: 4, decoded: 88, transfer: 0}
+    ]
+  }, 'sediment');
+  assert.equal(again.entries.length, 1);
+  assert.equal(again.reopen.acquiredCount, 1);
+  assert.equal(again.reopen.latestNewCount, 0);
+  assert.equal(again.reopen.reused.length, 2);
+  assert.equal(again.reopen.acquiredTransfer, 300);
+})

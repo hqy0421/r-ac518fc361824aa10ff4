@@ -45,9 +45,12 @@ export function createHeader(session, callbacks) {
     update() {
       layout.value = session.layout;
     },
-    labState(open) {
-      text(labToggle, open ? '收起浏览器实验台' : '打开浏览器实验台');
+    labState(open, {busy = false} = {}) {
+      text(labToggle, busy ? '正在载入实验台…' :
+        open ? '收起浏览器实验台' : '打开浏览器实验台');
       labToggle.setAttribute('aria-expanded', String(open));
+      labToggle.setAttribute('aria-busy', String(busy));
+      labToggle.disabled = busy;
     }
   };
 }

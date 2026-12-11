@@ -5,7 +5,6 @@ import {createWorkspace} from './app.js';
 import '../ui/base.css';
 import '../editor/sheet.css';
 import './workspace.css';
-import '../lab/lab.css';
 import '../handoff/handoff.css';
 
 const root = document.querySelector('#app');

@@ -3,7 +3,6 @@ import {
   describeFocus, focusEntry, installEditorKeys, observePlacement, sequenceFocus
 } from '../editor/focus.js';
 import {createHandoff} from '../handoff/dialog.js';
-import {createLab} from '../lab/lab.js';
 import {resolveIndex} from '../model/queries.js';
 import {displayStatus, FIELD_LABELS} from '../model/schema.js';
 import {ReviewSession, tally} from '../model/session.js';
@@ -141,11 +140,36 @@ export function createWorkspace(root, sample, storage) {
     notice.tell(session.collapsed ? '已收起校勘细节' : '已展开校勘细节');
   }
 
-  function toggleLab() {
+  let lab = null;
+  let labLoading = false;
+
+  async function toggleLab() {
     const isOpening = labPanel.hidden;
-    labPanel.hidden = !isOpening;
-    header.labState(isOpening);
-    if (isOpening) lab.open();
+    if (!isOpening) {
+      labPanel.hidden = true;
+      header.labState(false);
+      return;
+    }
+    if (labLoading) return;
+    if (!lab) {
+      labLoading = true;
+      header.labState(true, {busy: true});
+      notice.tell('正在载入浏览器实验台…');
+      try {
+        const {createLab} = await import('../lab/lab.js');
+        lab = createLab({session, sheet, switchGroup, notice, activity: inspector.activity});
+        labMount.replaceChildren(lab.element);
+      } catch (error) {
+        header.labState(false);
+        notice.tell('浏览器实验台未能载入：' + error.message);
+        return;
+      } finally {
+        labLoading = false;
+      }
+    }
+    labPanel.hidden = false;
+    header.labState(true);
+    lab.open();
   }
 
   function approve() {
@@ -161,7 +185,7 @@ export function createWorkspace(root, sample, storage) {
 
   function reset() {
     session.reset();
-    lab.reset();
+    lab?.reset();
     repaint();
     inspector.groupDetail();
     inspector.activity.add('重开校样');
@@ -183,12 +207,11 @@ export function createWorkspace(root, sample, storage) {
   });
   const resetPrompt = createResetPrompt(reset);
   const header = createHeader(session, {layout: changeLayout, lab: toggleLab, reset: resetPrompt.show});
-  const lab = createLab({session, sheet, switchGroup, notice, activity: inspector.activity});
   const handoff = createHandoff({
     session,
     notice,
     activity: inspector.activity,
-    getBudget: () => lab.budget,
+    getBudget: () => lab?.budget ?? null,
     onImport(resume) {
       repaint();
       inspector.groupDetail();
@@ -196,13 +219,14 @@ export function createWorkspace(root, sample, storage) {
     }
   });
 
+  const labMount = element('div', {class: 'lab-mount'});
   const labPanel = element('section', {
     id: 'lab-panel',
     class: 'lab',
     hidden: true,
     'aria-labelledby': 'lab-title'
   }, panelTitle('浏览器实验台', 'lab-title',
-    '同一份校样的控件、焦点与切换时序。'), lab.element);
+    '同一份校样的控件、焦点与切换时序。'), labMount);
   header.dock.append(handoff.actions);
   root.replaceChildren(header.element,
     notice.element,

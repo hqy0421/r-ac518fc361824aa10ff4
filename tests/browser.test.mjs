@@ -17,12 +17,24 @@ test('Chromium 审改、键盘切组、实测、下载与复开', async () => {
     const nodes = (await browser.send('Accessibility.getFullAXTree')).nodes;
     assert.ok(nodes.some(node => node.name?.value === 'T01 拟改值' && !node.ignored));
     await page.getByRole('button', {name: '打开浏览器实验台'}).click();
+    const labScripts = () => page.evaluate(() => performance.getEntriesByType('resource')
+      .map(entry => new URL(entry.name).pathname)
+      .filter(path => /\/lab-.*\.js$/.test(path)));
+    const resources = page.locator('[data-lab-report="resources"]');
+    await resources.locator('table').waitFor();
+    assert.equal((await labScripts()).length, 1, '实验台代码只在首开时请求');
     await page.getByRole('button', {name: '录下一组'}).click();
     const samples = page.locator('[data-lab-report="runs"] tbody tr');
     await samples.first().waitFor();
     assert.match(await samples.first().innerText(), /沉积/);
     assert.match(await samples.first().innerText(), /\d\.\d ms/);
     assert.match(await page.locator('[data-lab-report="layout"]').innerText(), /DOM 控件/);
+    assert.match(await resources.innerText(), /首开记录于/);
+    await page.getByRole('button', {name: '收起浏览器实验台'}).click();
+    await page.getByRole('button', {name: '打开浏览器实验台'}).click();
+    assert.match(await resources.innerText(), /重开记录于/);
+    assert.match(await resources.innerText(), /复用 2 项/);
+    assert.equal((await labScripts()).length, 1, '重开不重复请求实验台代码');
     await page.getByRole('button', {name: '核定切组预算'}).click();
     await page.getByRole('button', {name: '盐度', exact: true}).click();
     await page.getByRole('button', {name: '交接预览'}).click();
@@ -33,6 +45,9 @@ test('Chromium 审改、键盘切组、实测、下载与复开', async () => {
     const pack = JSON.parse(bytes.toString('utf8'));
     assert.equal(pack.records.length, 36);
     assert.equal(pack.records[0].fields.find(field => field.name === 'value').proposed, '32.18');
+    assert.equal(pack.resourceReceipt.phase, 'first-open');
+    assert.equal(pack.resourceReceipt.reopen.reusedCount, 2);
+    assert.equal(pack.resourceReceipt.reopen.acquiredCount, 0);
     const receiver = await openProof(runtime.browser, runtime.url);
     await receiver.page.getByLabel('交接文件').setInputFiles({
       name: downloaded.suggestedFilename(), mimeType: 'application/json', buffer: bytes

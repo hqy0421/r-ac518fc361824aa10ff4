@@ -104,23 +104,67 @@ export function createLabReport() {
         element('p', {}, landed ? '最终停靠 ' + landed.caption : '没有停靠')
       ]);
     },
-    resources(snapshot, navigation) {
-      const rows = snapshot.resources.map(resource => [
-        resource.path,
-        timeLabel(resource.start),
-        timeLabel(resource.duration),
-        byteLabel(resource.decoded),
-        byteLabel(resource.transfer)
+    resources(snapshot, navigation, receipt) {
+      const first = receipt?.phase === 'first-open' ? receipt : null;
+      const base = first ?? {
+        entries: snapshot.resources.map(resource => ({
+          path: resource.path,
+          startedMs: resource.start,
+          elapsedMs: resource.duration,
+          bytes: resource.decoded,
+          transfer: resource.transfer,
+          delivery: resource.transfer > 0 ? '传输' : '缓存或复用'
+        })),
+        decodedBytes: snapshot.bytes,
+        transferredBytes: snapshot.resources.reduce((sum, entry) => sum + entry.transfer, 0),
+        ageMs: snapshot.age,
+        navigationMs: navigation
+      };
+      const rows = base.entries.map(entry => [
+        entry.path,
+        timeLabel(entry.startedMs),
+        timeLabel(entry.elapsedMs),
+        byteLabel(entry.bytes),
+        byteLabel(entry.transfer)
       ]);
+      const phase = [
+        element('p', {class: 'muted'},
+          '首开记录于 ' + timeLabel(base.ageMs) + ' · 文档就绪 ' + timeLabel(base.navigationMs) +
+          ' · 采集组 ' + (base.groupId ?? '未记录') + ' · 传输 ' + byteLabel(base.transferredBytes))
+      ];
+      const reopen = receipt?.reopen ?? null;
+      const acquiredRows = reopen
+        ? reopen.acquired
+          .filter(entry => entry.delivery === '重开新取' || entry.delivery === '重开重取')
+          .map(entry => [
+            entry.path,
+            entry.delivery,
+            timeLabel(entry.startedMs),
+            byteLabel(entry.bytes),
+            byteLabel(entry.transfer)
+          ])
+        : [];
+      if (reopen) {
+        phase.push(element('p', {class: 'muted'},
+          '重开记录于 ' + timeLabel(reopen.ageMs) + ' · 复用 ' + reopen.reusedCount +
+          ' 项，未再下载 · 首开后新取 ' + reopen.acquiredCount + ' 项（本次 ' +
+          reopen.latestNewCount + ' 项）'));
+      } else {
+        phase.push(element('p', {class: 'muted'}, '下次打开会单独记录复用，不改写首开证据。'));
+      }
       content(resources, [
         element('dl', {class: 'metrics'},
-          metric(snapshot.resources.length, '脚本请求'),
-          metric(byteLabel(snapshot.bytes), '解码体积'),
-          metric(timeLabel(snapshot.age), '导航至记录'),
-          metric(timeLabel(navigation), '文档就绪')
+          metric(base.entries.length, '脚本请求'),
+          metric(byteLabel(base.decodedBytes), '解码体积'),
+          metric(timeLabel(base.ageMs), '导航至记录'),
+          metric(timeLabel(base.navigationMs), '文档就绪')
         ),
+        ...phase,
         rows.length ? table(['本地资源', '请求开始', '耗时', '内容', '传输'], rows) :
-          empty('没有读取到脚本资源记录。')
+          empty('没有读取到脚本资源记录。'),
+        acquiredRows.length
+          ? table(['首开后新取', '来源', '请求开始', '内容', '传输'], acquiredRows, '重开新增')
+          : null
       ]);
     }
   };

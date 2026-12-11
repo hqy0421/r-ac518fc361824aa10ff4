@@ -26,20 +26,49 @@ function resourceReview(receipt) {
     entry.path,
     timeLabel(entry.startedMs),
     byteLabel(entry.bytes),
+    byteLabel(entry.transfer),
     entry.delivery
   ]);
   const caption = receipt.entries.length + ' 项，解码 ' + byteLabel(receipt.decodedBytes) +
     '，传输 ' + byteLabel(receipt.transferredBytes);
-  const scope = '采于 ' + receipt.groupId + ' · ' +
+  const scope = '首开采于 ' + receipt.groupId + ' · ' +
     new Intl.DateTimeFormat('zh-CN', {timeStyle: 'medium'}).format(new Date(receipt.gatheredAt));
   const unknown = receipt.unmeasurableCount
     ? element('p', {}, receipt.unmeasurableCount + ' 项缺少内容体积') : null;
+  const reopen = receipt.reopen ? reopenReview(receipt.reopen) : null;
   return element('details', {class: 'handoff-resources'},
     element('summary', {}, '实验资源收据'),
     element('p', {}, caption),
     element('p', {class: 'muted'}, scope),
     unknown,
-    rows.length && table(['路径', '开始', '内容体积', '交付状态'], rows)
+    rows.length ? table(['路径', '开始', '内容体积', '传输', '交付状态'], rows) : null,
+    reopen
+  );
+}
+
+function reopenReview(reopen) {
+  const when = new Intl.DateTimeFormat('zh-CN', {timeStyle: 'medium'})
+    .format(new Date(reopen.gatheredAt));
+  const reusedRows = reopen.reused.map(entry => [
+    entry.path,
+    byteLabel(entry.bytes),
+    byteLabel(entry.firstTransfer),
+    '复用，未再传输'
+  ]);
+  const freshRows = reopen.acquired
+    .filter(entry => entry.delivery === '重开新取' || entry.delivery === '重开重取')
+    .map(entry => [
+      entry.path,
+      entry.delivery,
+      byteLabel(entry.bytes),
+      byteLabel(entry.transfer)
+    ]);
+  return element('div', {class: 'handoff-reopen'},
+    element('p', {}, '重开 ' + reopen.groupId + ' · ' + when + ' · 复用 ' + reopen.reusedCount +
+      ' 项，首开传输不再计入；首开后新取 ' + reopen.acquiredCount + ' 项，合计 ' +
+      byteLabel(reopen.acquiredBytes) + ' / ' + byteLabel(reopen.acquiredTransfer)),
+    reusedRows.length ? table(['复用路径', '内容体积', '首开传输', '重开状态'], reusedRows) : null,
+    freshRows.length ? table(['首开后新取', '来源', '内容体积', '传输'], freshRows) : null
   );
 }
 
